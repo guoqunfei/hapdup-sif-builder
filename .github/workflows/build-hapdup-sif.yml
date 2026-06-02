@@ -1,0 +1,51 @@
+name: Build HapDup SIF Image
+
+on:
+  # 允许手动触发（推荐）
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'HapDup version tag to build'
+        required: true
+        default: '0.12'
+        type: string
+
+jobs:
+  build-sif:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Apptainer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget cryptsetup-bin
+          # 安装 Apptainer 1.3.6（当前稳定版）
+          APPTAINER_VERSION="1.3.6"
+          wget -q https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}/apptainer_${APPTAINER_VERSION}_amd64.deb
+          sudo dpkg -i apptainer_${APPTAINER_VERSION}_amd64.deb
+          apptainer version
+
+      - name: Pull HapDup from Docker Hub (with fallback)
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          echo "Building HapDup version: ${VERSION}"
+          
+          # 主源：Docker Hub 官方
+          if apptainer pull "hapdup_${VERSION}.sif" "docker://mkolmogo/hapdup:${VERSION}"; then
+            echo "✅ Successfully pulled from Docker Hub"
+          else
+            echo "⚠️ Docker Hub failed, trying mirror docker.1ms.run ..."
+            apptainer pull "hapdup_${VERSION}.sif" "docker://docker.1ms.run/mkolmogo/hapdup:${VERSION}"
+          fi
+          
+          ls -lh "hapdup_${VERSION}.sif"
+
+      - name: Upload SIF as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hapdup-${{ github.event.inputs.version }}-sif
+          path: hapdup_${{ github.event.inputs.version }}.sif
+          retention-days: 30
+          compression-level: 0  # SIF 已经是压缩格式，不再额外压缩节省时间和资源
